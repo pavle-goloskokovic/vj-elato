@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VJ Elato · Mixtrack Pro simulator</title>
+<style>
+  :root { --body: #1b1d22; --panel: #24272e; --edge: #3a3e48; --text: #c9ccd4; --dim: #7d828e; --led: #4fb3ff; --latch: #ffc44d; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0e0f12; color: var(--text); font: 12px system-ui, sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; }
+  header { height: 34px; display: flex; align-items: center; gap: 14px; padding: 0 12px; color: var(--dim); }
+  header b { color: var(--text); font-weight: 600; }
+  #status.on { color: #6fdc8c; } #status.off { color: #ff8a7a; }
+  #stage { position: absolute; top: 34px; left: 0; right: 0; bottom: 22px; display: flex; align-items: center; justify-content: center; }
+  #unit { position: relative; width: 1160px; height: 620px; background: linear-gradient(#22252b, #17191d); border: 1px solid var(--edge); border-radius: 18px; transform-origin: center; flex: none; }
+  .c { position: absolute; transform: translate(-50%, -50%); }
+  .lbl { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 10px; color: var(--dim); pointer-events: none; }
+  .btn { width: 52px; height: 30px; border-radius: 6px; background: #2c3038; border: 1px solid #454a56; display: flex; align-items: center; justify-content: center; font-size: 11px; cursor: pointer; box-shadow: 0 2px 0 #0b0c0e; }
+  .btn.round { width: 46px; height: 46px; border-radius: 50%; }
+  .btn.down { transform: translate(-50%, -50%) translateY(2px); box-shadow: none; background: #363b45; }
+  .btn.latched { outline: 2px solid var(--latch); outline-offset: 2px; }
+  .btn.lit { background: #1c3e5e; border-color: var(--led); color: #fff; box-shadow: 0 0 12px var(--led), 0 2px 0 #0b0c0e; }
+  .btn.disabled { opacity: 0.35; cursor: not-allowed; }
+  .led { width: 12px; height: 12px; border-radius: 50%; background: #20252e; border: 1px solid #454a56; }
+  .led.lit { background: var(--led); box-shadow: 0 0 10px var(--led); }
+  .knob, .enc { border-radius: 50%; background: radial-gradient(circle at 40% 35%, #4a4f5a, #22252b); border: 1px solid #555b67; cursor: ns-resize; }
+  .knob { width: 44px; height: 44px; } .enc { width: 40px; height: 40px; }
+  .knob i, .enc i { position: absolute; left: 50%; top: 3px; width: 3px; height: 13px; margin-left: -1.5px; background: #e8eaee; border-radius: 2px; transform-origin: 50% 19px; }
+  .enc i { transform-origin: 50% 17px; height: 10px; background: #9aa0ab; }
+  .enc.press { cursor: pointer; }
+  .val { position: absolute; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--text); pointer-events: none; font-variant-numeric: tabular-nums; }
+  .fader { position: absolute; background: #0f1013; border: 1px solid #383c45; border-radius: 4px; cursor: pointer; }
+  .fader.v { width: 10px; } .fader.h { height: 10px; }
+  .fader .cap { position: absolute; width: 38px; height: 20px; left: 50%; margin-left: -19px; margin-top: -10px; background: linear-gradient(#5a606c, #353943); border: 1px solid #6b7180; border-radius: 3px; pointer-events: none; }
+  .fader.h .cap { width: 20px; height: 34px; top: 50%; margin-top: -17px; margin-left: -10px; left: 0; }
+  .fader .cap::after { content: ''; position: absolute; left: 3px; right: 3px; top: 50%; height: 2px; background: #e8eaee; }
+  .fader.h .cap::after { left: 50%; right: auto; top: 3px; bottom: 3px; width: 2px; height: auto; }
+  .jog { width: 250px; height: 250px; border-radius: 50%; background: radial-gradient(circle, #2a2e36 0 30%, #14161a 31% 33%, #30343d 34% 64%, #1a1c21 65% 100%); border: 2px solid #4a4f5a; cursor: grab; }
+  .jog.touch { border-color: var(--led); }
+  .jog .mark { position: absolute; left: 50%; top: 6px; width: 6px; height: 34px; margin-left: -3px; background: #d8dbe2; border-radius: 3px; transform-origin: 50% 119px; pointer-events: none; }
+  .deckname { position: absolute; font-size: 22px; font-weight: 700; color: #3a3f4a; }
+  #help { position: absolute; bottom: 6px; left: 0; right: 0; text-align: center; color: var(--dim); font-size: 11px; }
+</style>
+</head>
+<body>
+<header><b>Mixtrack Pro simulator</b><span id="status" class="off">waiting for the controller (open controller.html in this browser)</span><span id="last"></span></header>
+<div id="stage"><div id="unit"></div></div>
+<div id="help">drag faders, knobs, encoders and jog wheels (or scroll them) · right-click or Ctrl-click a button to latch it (scratch held = shift) · double-click to centre · hover for what a control does</div>
+<script type="module" src="js/mixtrack-sim.js"></script>
+</body>
+</html>

@@ -10,6 +10,7 @@ import { createMidi } from './midi.js';
 import { createLightShow } from './lightshow.js';
 import { GENERATORS, GEN_BY_ID, genExtraDefaults } from './generators.js';
 import { MILK_PRESETS } from './milkdrop-presets.js';
+import { createFlight, hillShape } from './flight.js';
 
 const log = createLog('controller');
 
@@ -18,7 +19,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const bus = createBus('controller');
 // "reset fx" on a deck puts every control back except loop and fit; on the master it
 // leaves the crossfader, blackout and render size alone.
-const KEEP_ON_RESET = new Set(['loop', 'fit', 'genA', 'genB', 'genC', 'genText']);   // a generator's sliders shape the source, they are not effects
+const KEEP_ON_RESET = new Set(['loop', 'fit', 'genA', 'genB', 'genC', 'genD', 'genE', 'genF', 'genG', 'genRes', 'flightReal', 'hudLight', 'hudHue', 'genText']);   // a generator's sliders shape the source, they are not effects
 const KEEP_ON_MASTER_RESET = new Set(['crossfade', 'blackout', 'scale', 'bypass']);
 const STORE_KEY = 'vj-elato-controller';
 
@@ -164,9 +165,11 @@ function showGenControls(name) {
   const g = clip && clip.gen ? GEN_BY_ID[clip.gen] : null;
   $('.gen-params', el).classList.toggle('hidden', !g);
   if (!g) return;
-  // the three fixed sliders are for the generators written here; one made from an ISF shader has only its own settings
+  // the fixed sliders (three, up to seven) are for the generators written here, each shown when the generator names it; one made from an ISF shader has only its own settings
   $$('.gen-label', el).forEach((s, i) => { s.textContent = g.params[i] || ''; s.closest('label').classList.toggle('hidden', !g.params[i]); });
   $('.gen-text', el).classList.toggle('hidden', g.uses !== 'text');
+  $('.gen-res', el).classList.toggle('hidden', !g.res);
+  $$('.flight-only', el).forEach((l) => l.classList.toggle('hidden', !g.flight));
   // the generator's further settings: a row each under the three sliders, made when the generator changes
   const box = $('.gen-params', el);
   // Every generator is laid out alike: what shapes and moves it first, then what colours it. For
@@ -2032,25 +2035,85 @@ const midi = createMidi({
   browseZone,
   nextTab: () => { const t = tabs.filter((b) => !b.classList.contains('hidden')); const i = t.findIndex((b) => b.classList.contains('active')); setTab(t[(i + 1) % t.length].dataset.tab); },
   pickup: null,
+  claim: (id, role, v, rel) => flightClaim(role, v, rel),
   onIdleEnd: (by) => stopShow(by),
 });
 window.vjMidi = midi;            // for tests and the LED self-test
+
+// ---------- flight ----------
+// A deck with the flight generator flies a plane (flight.js), here, and tells the player and the
+// preview where it is sixty times a second. While it is loaded the deck's pitch fader, mid and bass
+// knobs and jog wheel fly it instead of doing their own jobs (found by their jobs, so any device file
+// will do): pitch fader = the nose, like a stick (towards you, the + end: climb; middle: level),
+// mid = bank and turn, bass = throttle, jog = roll. With its "controls" slider on realistic the fader and
+// the mid knob are the elevator and a roll rate on a plane flown by its forces, which can land (see flight.js). Everything else, the treble knob, the volume
+// fader and the shift layer among it, is left as it was.
+const flights = {};          // deck -> { plane, clip }
+const flyingClip = (d) => { const c = state.decks[d].clip; return c && c.gen === 'flight' ? c : null; };
+function flightClaim(role, v, rel) {
+  const f = role.deck && flights[role.deck];
+  if (!f || !flyingClip(role.deck)) return false;
+  const inp = f.plane.input, centred = (x) => { const n = (x - 63.5) / 63.5; return Math.abs(n) < 0.04 ? 0 : Math.max(-1, Math.min(1, n)); };
+  if (rel) { if (role.do !== 'seek') return false; f.plane.roll(v); return true; }
+  if (role.do !== 'param') return false;
+  const val = role.invert ? 127 - v : v;
+  if (role.param === 'speed') inp.pitch = centred(val);
+  else if (role.param === 'saturate') inp.turn = centred(val);
+  else if (role.param === 'contrast') inp.throttle = val / 127;
+  else return false;
+  return true;
+}
+let flightAt = performance.now();
+setInterval(() => {
+  const now = performance.now(), dt = (now - flightAt) / 1000;
+  flightAt = now;
+  for (const d of ['A', 'B']) {
+    const clip = flyingClip(d);
+    if (!clip) { if (flights[d]) { delete flights[d]; midi.disengage(d); } continue; }          // the knobs go back to their jobs, picking their values up again
+    if (!flights[d] || flights[d].clip !== clip) flights[d] = { plane: createFlight(), clip };
+    const f = flights[d];
+    f.plane.input.real = !!state.decks[d].params.flightReal;          // realistic or arcade controls
+    f.plane.setHills(hillShape(state.decks[d].params));          // what the terrain sliders make of the hills, as the stages draw them
+    if (state.decks[d].playing) f.plane.step(dt);
+    const pose = f.plane.pose();
+    bus.send('flight', { deck: d, ...pose }); preview.setFlight(d, pose);
+  }
+}, 1000 / 60);
+window.vjFlight = flights;       // for tests
 const midiPill = $('#midi-status');
 midi.onChange((s) => {
   if (s.status === 'unknown' || s.status === 'connected') fromCatalog();          // a device file for what is plugged in, if there is one and it is not loaded yet
-  const text = { connected: s.name + (s.device && s.device.untested ? ' (untested map)' : ''), none: 'no midi device', unknown: 'unknown controller: set it up', denied: 'midi denied', unsupported: 'no web midi', off: 'midi' }[s.status] || s.status;
-  midiPill.textContent = text; midiPill.className = 'pill ' + (s.status === 'connected' ? 'on' : 'off');
+  const text = s.sim ? s.name : { connected: s.name + (s.device && s.device.untested ? ' (untested map)' : ''), none: 'no midi device', unknown: 'unknown controller: set it up', denied: 'midi denied', unsupported: 'no web midi', off: 'midi' }[s.status] || s.status;
+  midiPill.textContent = text; midiPill.className = 'pill ' + (s.status === 'connected' || s.sim ? 'on' : 'off');
   midiPill.title = s.status === 'connected' && s.device.untested ? `${s.device.device}: ${Object.keys(s.device.controls).length} controls, mapped from the Mixxx project's data and never tried on the unit. If a control does nothing or the wrong thing, click for the guided setup: what it learns takes this map's place.`
+    : s.sim ? `${s.name}: the on-screen controller (mixtrack.html). Click for an LED sweep.`
     : s.status === 'connected' ? `${s.name}: ${Object.keys(s.device.controls).length} controls mapped. Click for an LED sweep.`
     : s.status === 'unknown' ? `${(s.deviceNames || []).join(', ')}: the tool has no mapping for this controller. Click for the guided setup: it asks for each control in turn and takes a few minutes.`
     : 'Click to connect a MIDI controller';
   if (s.status === 'connected') log.info('midi.connected', s.name); else if (s.status === 'denied') log.warn('midi.denied', s.error || '');
 });
 midiPill.addEventListener('click', async () => {
-  if (midi.state.status === 'connected' && !midi.state.device.untested) { const n = await midi.sweep(); log.info('midi.sweep', `${n} LEDs`); }
+  if (midi.state.sim || (midi.state.status === 'connected' && !midi.state.device.untested)) { const n = await midi.sweep(); log.info('midi.sweep', `${n} LEDs`); }
   else if (midi.state.status === 'unknown' || midi.state.status === 'connected') window.open('midi-setup.html', 'vj-elato-setup');
   else midi.connect();
 });
+// The on-screen Mixtrack Pro (mixtrack.html, the sim button): it announces itself over the bus and
+// sends the bytes the unit would; the controller takes it as its device and sends the LEDs back.
+// It says hello again on every ping until it is taken, so a reloaded controller finds it.
+let simFile = null;
+bus.on('midisim-hello', async (m) => {
+  if (midi.state.sim && simFile === m.device) return;
+  try {
+    const dev = await midiFile(m.device);
+    simFile = m.device;
+    midi.useSim(dev, (data) => bus.send('midi-led', { data: [...data] }));
+    bus.send('midisim-taken', { device: m.device });
+    log.info('midi.sim', dev.device);
+  } catch (e) { log.warn('midi.sim', `${m.device}: ${e.message}`); }
+});
+bus.on('midi', (m) => { if (midi.state.sim && Array.isArray(m.data)) midi.handle(m.data); });
+bus.on('midisim-bye', () => { simFile = null; midi.dropSim(); });
+$('#sim-toggle').addEventListener('click', () => window.open('mixtrack.html', 'vj-elato-mixtrack', 'width=1180,height=600'));
 // Device files written by the guided setup (midi-setup.html): kept in this browser and, with the
 // local server, in the library folder. They come before the built-in ones, so a unit set up by
 // hand is used as its owner set it up. A setup finished in another tab is taken up at once.

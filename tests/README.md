@@ -19,7 +19,7 @@ Scenarios:
   tape, its detail rim on its own, the camera smear on a brightened picture, the CRT tube with its tube types and colour fringes, and the feedback blur, vanishing point and key each change it, and a
   reset leaves it untouched, each of the 32 deck looks (palette, edges, halftone … displace), the three cross effects (the other deck pushes, cuts and tints this one, with its own effects on; greyed out while the other deck is empty or a stream), the Generators filter (built in, MilkDrop, ISF), MilkDrop (a card and a ready-made still per preset, a card on a deck that shows MilkDrop only changes the preset, its library is fetched only when picked, it draws and moves on the player, another preset is another picture, the controller does not load it, and a deck that loads something else lets it go), the transition mosh (a still picture carried along by the other deck's movement, holding still when that deck stops), bloom (the picture goes on pouring after the other deck has stopped) and melt (by the deck's own movement, usable beside a stream)
   changes it and leaves it untouched at zero, LED wall and halftone layer, strobe blinks, four taps set the tempo and the strobe tied to it blinks by the beat, the crossfader is linear, reset fx resets,
-  the generators tab lists the sixteen generators and the thirteen made from ISF shaders with thumbnails, every ISF one draws and answers its first slider, a generator's settings show as rows (colour, switch, choice, point) that change the picture and sit in the knobs' list, a knob on a colour turns its hue, each draws a moving picture, a paused one holds still and
+  the generators tab lists the seventeen generators and the thirteen made from ISF shaders with thumbnails, every ISF one draws and answers its first slider, a generator's settings show as rows (colour, switch, choice, point) that change the picture and sit in the knobs' list, a knob on a colour turns its hue, each draws a moving picture, a paused one holds still and
   answers its slider and a deck look, the text generator draws what is typed, the preview's CSS videos are cut off at
   the output pane, and a second player window is named on the pill.
 - **many_streams.py** (its own script, `python tests/many_streams.py`) – six long videos play through the proxy until the
@@ -69,10 +69,16 @@ Scenarios:
 - **setup** – the guided setup with a simulated controller built unlike the Mixtrack (other channel, a knob that
   counts around 64, one that counts backwards, faders the other way round): every control is learnt, a control already
   taken is refused, the file is saved, and the open controller page takes it up and obeys it.
+- **flight** – the flight generator draws moving hills on the player, starts at a quarter of the size and draws full size from its resolution slider, its height, frequency, roughness and water sliders reshape the hills without wrecking the plane; its HUD draws green lines on the player at half light, none at 0, white ones at 1, and red ones with its hue turned; its controls slider, set to realistic, turns the mid knob into a roll rate, a realistic restart lines the plane up on a runway, and on it the plane rolls under power and lifts off with the stick pulled; while it is loaded, the deck's pitch fader, mid and bass
+  knobs and jog wheel fly the plane and leave the deck's sliders alone, the treble knob and volume fader keep their jobs,
+  and the pitch fader pulled towards you makes it climb; with another generator on the deck the knobs do their own jobs again.
 - **midi** – synthetic messages from the Mixtrack Pro map: crossfader, soft takeover, toggles, momentary buttons,
   the shift layer, the jog wheel turning the picture past 180 degrees and on, the fill factor of a turned picture,
   and the browse knob walking the tabs, then one line of search box, collections and clips, opening the collections and a clip's buttons with press, BACK,
   LOAD A, a mouse click opening a clip, the collections list by mouse and keyboard (type a name, Enter, Escape); the tabs stay in one row and their arrows scroll them.
+- **midisim** – the on-screen Mixtrack Pro (`mixtrack.html`): the controller takes it as its MIDI device; its channel
+  fader takes deck A's opacity down, its play button pauses the deck and the LED follows, a right-click latches scratch
+  (shift) until clicked again, and closing the page lets it go.
 - **logging** – a load and a failed load from both pages and the server's own header land in the
   session file in the tool folder's `logs`, nothing is written above that folder, and there is no status chatter.
 
