@@ -87,6 +87,13 @@ export function createMidi(api) {
     if (!role || role.do === 'none' || ctl.type === 'led') return;
     const deck = role.deck || (role.shift && role.shift.deck);
     if (role.shift && deck && state.shift[deck]) role = role.shift;
+    // Something else may take a control over for a while (the flight generator flies the plane with
+    // its deck's knobs): then the control's own job is left alone, soft takeover included. A knob or
+    // fader hands over its position 0..127, an endless one its ticks.
+    if (api.claim && ctl.type !== 'button') {
+      const rel = ctl.type === 'encoder' || ctl.type === 'jog';
+      if (api.claim(id, role, rel ? ticks(val, ctl) : val, rel)) return;
+    }
     if (ctl.type === 'button') onButton(id, role, pressed);
     else if (ctl.type === 'encoder' || ctl.type === 'jog') onRelative(id, role, val);
     else laterAbsolute(id, role, val);
@@ -267,7 +274,7 @@ export function createMidi(api) {
 
   state.lastInput = Date.now(); state.show = false; state.ledLog = null;
   return {
-    connect, state, refreshLeds, allLeds, handle, useDevice, setLeds, flush,
+    connect, state, refreshLeds, allLeds, handle, useDevice, setLeds, flush, disengage,
     rescan: () => { if (state.access && state.status !== 'virtual') { state.portSig = null; attach(); } },      // the device files changed: look at the ports again
     onChange: (f) => listeners.add(f),
     // the LED self-test: light every button in turn so the user sees which ones the device drives

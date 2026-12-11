@@ -184,6 +184,14 @@
         <label><span class="gen-label">a</span> <input type="range" data-param="genA" min="0" max="1" step="0.01" value="0.5"><output></output></label>
         <label><span class="gen-label">b</span> <input type="range" data-param="genB" min="0" max="1" step="0.01" value="0.5"><output></output></label>
         <label><span class="gen-label">c</span> <input type="range" data-param="genC" min="0" max="1" step="0.01" value="0.5"><output></output></label>
+        <label class="hidden"><span class="gen-label">d</span> <input type="range" data-param="genD" min="0" max="1" step="0.01" value="0.5"><output></output></label>
+        <label class="hidden"><span class="gen-label">e</span> <input type="range" data-param="genE" min="0" max="1" step="0.01" value="0.5"><output></output></label>
+        <label class="hidden"><span class="gen-label">f</span> <input type="range" data-param="genF" min="0" max="1" step="0.01" value="0.5"><output></output></label>
+        <label class="hidden"><span class="gen-label">g</span> <input type="range" data-param="genG" min="0" max="1" step="0.01" value="0.5"><output></output></label>
+        <label class="gen-res hidden" title="The share of the output size this generator is drawn at, then scaled up: lower is lighter on the graphics card"><span>resolution</span> <input type="range" data-param="genRes" min="0.1" max="1" step="0.05" value="0.25"><output></output></label>
+        <label class="flight-only hidden" title="Realistic: a plane flown by its forces. The pitch fader is the elevator (stall it and the nose drops), the mid knob rolls it and steers on the ground, the throttle shut is the brakes; no autopilot. It can land on the airfields (or any gentle land) if it comes down slowly and level. Arcade: the controls set the angle to hold and the plane levels out and climbs over hills by itself."><span>controls</span> <input type="range" data-param="flightReal" data-steps="0,1" data-labels="arcade,realistic" min="0" max="1" step="1" value="0"><output></output></label>
+        <label class="flight-only hidden" title="The head-up display's light, drawn into the picture over the hills: 0 off, faint and see-through towards 0.5, full colour at 0.5, washing out to white at 1"><span>hud</span> <input type="range" data-param="hudLight" min="0" max="1" step="0.01" value="0.5"><output></output></label>
+        <label class="flight-only hidden" title="The colour of the head-up display (0.37: the green of a real one)"><span>hud hue</span> <input type="range" data-param="hudHue" min="0" max="1" step="0.01" value="0.37"><output></output></label>
         <label class="gen-text">text <input type="text" data-param="genText" maxlength="80" value="VJ ELATO" autocomplete="off"></label>
       </div>
       <div class="params">

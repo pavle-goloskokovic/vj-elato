@@ -18,6 +18,7 @@ import { createRenderer, crossfadeWeights, rotateFill, strobeLit, beatsNow } fro
 import { TV_DEFAULTS } from './tv.js';
 import { GEN_DEFAULTS, GEN_BY_ID, drawText, drawLogo, genExtraValues } from './generators.js';
 import { createMilk, milkCard } from './milk.js';
+import { hillShape, ground } from './flight.js';
 
 export const DEFAULT_PARAMS = {
   opacity: 1, speed: 1, loop: true, fit: 'contain', blend: 'normal',
@@ -32,7 +33,7 @@ export const DEFAULT_PARAMS = {
   crossMosh: 0, crossMoshBlock: 0.35,               // this picture carried along by the other deck's movement; the size of the blocks it moves in
   crossMoshBy: 'other', crossMoshBloom: 0,          // whose movement: the other deck's or (melt) this deck's own; bloom: the last movement applied over and over
   bypass: false,                                    // the deck drawn without its effects, the sliders left as they are
-  ...GEN_DEFAULTS,     // a generator's three sliders and its text: genA, genB, genC, genText
+  ...GEN_DEFAULTS,     // a generator's sliders (three, up to seven), its resolution and its text: genA..genG, genRes, genText; flight's controls and HUD
 };
 export const DEFAULT_MASTER = {
   crossfade: 0, blackout: false, feedback: 0, fbZoom: 1, fbRotate: 0, fbHue: 0, strobe: 0, scale: 0.75,
@@ -346,6 +347,19 @@ export class Stage {
       if (d.gen.text !== text) { d.gen.text = text; d.gen.canvas = drawText(d.gen.cv || (d.gen.cv = document.createElement('canvas')), text); }
       if (d.gen.canvas) image = { el: d.gen.canvas, w: d.gen.canvas.width, h: d.gen.canvas.height, stamp: 'text:' + text };
     }
+    // the flight generator's camera: the last pose sent, carried on along its velocity until the next
+    let cam = null;
+    const fc = d.gen.cam;
+    if (fc) { const k = Math.min(0.25, (performance.now() - fc.at) / 1000); cam = { pos: fc.pos.map((v, i) => v + fc.vel[i] * k), rot: fc.rot, fade: fc.fade }; }
+    const res = g.res ? Math.min(1, Math.max(0.1, p.genRes ?? GEN_DEFAULTS.genRes)) : 1;
+    const hills = g.flight ? hillShape(p) : null;
+    // its HUD (hud.js), drawn into the picture over the hills unless its light is down to 0
+    let hud = null;
+    const light = Math.min(1, Math.max(0, p.hudLight ?? GEN_DEFAULTS.hudLight));
+    if (cam && light > 0) {
+      hud = { pos: cam.pos, rot: cam.rot, vel: fc.vel, agl: cam.pos[1] - ground(cam.pos[0], cam.pos[2], hills), alpha: fc.alpha, stall: fc.stall, grounded: fc.grounded,
+        real: fc.real, input: fc.input, time: performance.now() / 1000, light, hue: p.hudHue ?? GEN_DEFAULTS.hudHue };
+    }
     if (g.uses === 'milk') {
       const idx = p.g_mPreset ?? 5, m = d.gen.milk;
       if (m) {          // drawn here: at the size of the picture, on to the next frame unless paused, fed what the controller hears
@@ -360,7 +374,14 @@ export class Stage {
         image = { el: d.gen.canvas, w: 640, h: 360, stamp: 'milkcard:' + idx };
       }
     }
-    return { id: d.gen.id, time: this._genTime(name), a: p.genA, b: p.genB, c: p.genC, x: genExtraValues(d.gen.id, p), image };
+    return { id: d.gen.id, time: this._genTime(name), a: p.genA, b: p.genB, c: p.genC, x: genExtraValues(d.gen.id, p), image, cam, res, hills, hud };
+  }
+  // A pose of the plane of a deck's flight generator (flight.js): { pos, rot, vel, fade }, and for
+  // its HUD { alpha, stall, grounded, real, input }.
+  setFlight(name, m) {
+    const g = this.decks[name] && this.decks[name].gen;
+    if (g && g.id === 'flight') g.cam = { pos: m.pos, rot: m.rot, vel: m.vel || [0, 0, 0], fade: m.fade || 0, at: performance.now(),
+      alpha: m.alpha || 0, stall: !!m.stall, grounded: !!m.grounded, real: !!m.real, input: m.input || {} };
   }
   // A still of a generator for its library card, as a data URL ('' without WebGL).
   genThumb(id, w = 160, h = 90) {

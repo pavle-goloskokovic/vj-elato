@@ -244,11 +244,11 @@ async def smoke(ctx, check, logs):
     await ctrl.evaluate(SET_MASTER, ["crossfade", "0"])
     await ctrl.click(".tabs button[data-tab=gen]")
     try:
-        await ctrl.wait_for_function("document.querySelectorAll('#results .card').length === 58 && [...document.querySelectorAll('#results .card img')].every(i => i.src.startsWith('data:') || (i.src.includes('/vendor/butterchurn/thumbs/') && (i.loading === 'lazy' || i.naturalWidth > 0)))", timeout=60000)
+        await ctrl.wait_for_function("document.querySelectorAll('#results .card').length === 59 && [...document.querySelectorAll('#results .card img')].every(i => i.src.startsWith('data:') || (i.src.includes('/vendor/butterchurn/thumbs/') && (i.loading === 'lazy' || i.naturalWidth > 0)))", timeout=60000)
         listed = True
     except Exception:
         listed = False
-    check("generators tab lists the sixteen generators, MilkDrop's 29 presets and the thirteen from ISF shaders, all with pictures", listed, await ctrl.evaluate("[...document.querySelectorAll('#results .card')].filter(c => !c.querySelector('img').src).map(c => c.dataset.key)"))
+    check("generators tab lists the seventeen generators, MilkDrop's 29 presets and the thirteen from ISF shaders, all with pictures", listed, await ctrl.evaluate("[...document.querySelectorAll('#results .card')].filter(c => !c.querySelector('img').src).map(c => c.dataset.key)"))
     await ctrl.screenshot(path=os.path.join(OUT, "generators.png"))
     # the ones made from ISF shaders: each compiles and draws something (many are still pictures), and its first slider changes it
     isf = {}
@@ -261,7 +261,7 @@ async def smoke(ctx, check, logs):
         isf[key[8:]] = [max(a), round(diff(a, b), 2)]
     check("every ISF generator draws a picture on the player and answers its first slider", all(m > 40 and d > 0.05 for m, d in isf.values()) and len(isf) == 13, isf)
     gens = {}
-    for g in ("tunnel", "starfield", "grid", "bars", "nebula", "fractalgrid", "moire", "rug", "ridges", "rosette", "houndstooth", "keffiyeh", "moquette", "logo", "text", "plasma"):
+    for g in ("tunnel", "starfield", "grid", "bars", "nebula", "fractalgrid", "moire", "rug", "ridges", "rosette", "houndstooth", "keffiyeh", "moquette", "logo", "text", "flight", "plasma"):
         await ctrl.evaluate(f"document.querySelector(\"#results .card[data-key='gen:{g}'] button[data-deck=A]\").click()"); await ctrl.wait_for_timeout(700)
         a = gray(await player.screenshot()); await ctrl.wait_for_timeout(800); b = gray(await player.screenshot())
         gens[g] = [max(a), diff(a, b)]
@@ -1437,7 +1437,101 @@ async def scenes(ctx, check, logs):
     check("a browser without scenes takes the library folder's a few seconds after start-up", empty == 0 and await ctrl.evaluate("document.querySelector(\"#scenes .slot[data-i='0']\").textContent") == "1 neon", empty)
     await ctrl.screenshot(path=os.path.join(OUT, "scenes.png"))
 
-SCENARIOS = {"scenes": scenes, "autopilot": autopilot, "fit": fit, "sound": sound, "catalog": catalog, "setup": setup, "scrub": scrub, "picture": picture, "camera": camera, "smoke": smoke, "reload": reload, "crop": crop, "proxy": proxy, "youtube": youtube, "adapt": adapt, "stick": stick, "search": search, "unplug": unplug, "logging": logging, "mia": mia, "midi": midi, "lightshow": lightshow}
+async def flight(ctx, check, logs):
+    """The flight generator: the plane flies itself over hills on the player, the deck's pitch fader, EQ
+    knobs and jog wheel fly it instead of doing their jobs while it is loaded, and get their jobs back after."""
+    player, ctrl = await open_pages(ctx, logs)
+    dev = json.load(open(os.path.join(ROOT, "midi", "numark-mixtrack-pro.json"), encoding="utf-8"))
+    await ctrl.evaluate("(dev) => window.vjMidi.useDevice(dev)", dev)
+    c = dev["controls"]
+    send = lambda name, val: ctrl.evaluate("([n,v]) => { window.vjMidi.handle([0xB0, n, v]); window.vjMidi.flush(); }", [c[name]["num"], val])
+    params = "(() => { const p = {}; for (const k of ['speed', 'hue', 'saturate', 'contrast', 'opacity']) p[k] = parseFloat(document.querySelector('.deck[data-deck=A] [data-param=' + k + ']').value); return p; })()"
+    await ctrl.evaluate(SET_MASTER, ["crossfade", "0"])
+    await ctrl.click(".tabs button[data-tab=gen]"); await ctrl.wait_for_selector("#results .card[data-key='gen:flight']")
+    await ctrl.evaluate("document.querySelector(\"#results .card[data-key='gen:flight'] button[data-deck=A]\").click()"); await ctrl.wait_for_timeout(1500)
+    a = gray(await player.screenshot()); await ctrl.wait_for_timeout(800); b = gray(await player.screenshot())
+    await player.screenshot(path=os.path.join(OUT, "flight.png"))
+    st = await ctrl.evaluate(PLAYER_STATUS)
+    check("the flight generator draws hills that move by on the player", max(a) > 60 and diff(a, b) > 0.3 and not st["decks"]["A"]["error"], [max(a), diff(a, b), st["decks"]["A"]["error"]])
+    res = await ctrl.evaluate("(() => { const r = document.querySelector('.deck[data-deck=A] .gen-res'); return [!r.classList.contains('hidden'), parseFloat(r.querySelector('input').value)]; })()")
+    await ctrl.evaluate(SET_PARAM, ["A", "genRes", "1"]); await ctrl.wait_for_timeout(500)
+    full = gray(await player.screenshot())
+    await ctrl.evaluate(SET_PARAM, ["A", "genRes", "0.25"])
+    check("the flight generator starts drawn at a quarter size, and its resolution slider draws it full size", res == [True, 0.25] and max(full) > 60, [res, max(full)])
+    names = await ctrl.evaluate("[...document.querySelectorAll('.deck[data-deck=A] .gen-params label')].filter(l => !l.classList.contains('hidden') && l.querySelector('input[type=range]')).map(l => l.querySelector('span').textContent)")
+    await ctrl.evaluate(SET_PARAM, ["A", "genD", "1"]); await ctrl.wait_for_timeout(1200)
+    tall = gray(await player.screenshot()); fade = await ctrl.evaluate("window.vjFlight.A.plane.state.fade")
+    await ctrl.evaluate(SET_PARAM, ["A", "genD", "0.5"]); await ctrl.wait_for_timeout(300)
+    check("the terrain sliders are there and reshape the hills, without wrecking the plane",
+          names == ["haze", "sun", "colour", "height", "frequency", "roughness", "water", "resolution", "controls", "hud", "hud hue"] and diff(full, tall) > 1 and fade == 0, [names, diff(full, tall), fade])
+    # the HUD: green lines drawn into the picture, on by default, gone with its slider off
+    def hud_green(png):
+        from PIL import Image
+        return sum(1 for r, g, b in Image.open(io.BytesIO(png)).convert("RGB").getdata() if g > r + 70 and g > b + 40)
+    on = hud_green(await player.screenshot())
+    await ctrl.evaluate(SET_PARAM, ["A", "hudLight", "0"]); await ctrl.wait_for_timeout(500)
+    off = hud_green(await player.screenshot())
+    await ctrl.evaluate(SET_PARAM, ["A", "hudLight", "1"]); await ctrl.wait_for_timeout(500)
+    white = hud_green(await player.screenshot())
+    await ctrl.evaluate(SET_PARAM, ["A", "hudLight", "0.5"]); await ctrl.evaluate(SET_PARAM, ["A", "hudHue", "0.0"]); await ctrl.wait_for_timeout(500)
+    red = sum(1 for r, g, b in __import__("PIL.Image", fromlist=["Image"]).open(io.BytesIO(await player.screenshot())).convert("RGB").getdata() if r > g + 70 and r > b + 40)
+    await ctrl.evaluate(SET_PARAM, ["A", "hudHue", "0.37"]); await ctrl.wait_for_timeout(300)
+    check("the flight HUD draws green lines on the player at half light, none at 0, white ones at 1, and its hue turns them red",
+          on > 500 and off < on / 10 and white < on / 4 and red > on / 2, [on, off, white, red])
+    before = await ctrl.evaluate(params)
+    plane = "(() => { const p = window.vjFlight.A.plane; return { inp: { ...p.input }, spin: p.state.spin, f: p.state.f }; })()"
+    await send("A.pitch", 0); await send("A.mid", 0); await send("A.bass", 127)      # the pitch fader is inverted on this unit: 0 is its + end, nose up
+    for _ in range(5): await ctrl.evaluate("([n]) => window.vjMidi.handle([0xB0, n, 3])", [c["A.jog"]["num"]])
+    got = await ctrl.evaluate(plane)
+    await ctrl.wait_for_timeout(300)
+    after = await ctrl.evaluate(params)
+    i = got["inp"]
+    check("while flying, the pitch fader, mid and bass knobs and jog fly the plane and leave the deck's sliders alone",
+          after == before and i["throttle"] > 0.99 and i["pitch"] > 0.99 and i["turn"] < -0.99 and got["spin"] > 0.1, [before, after, got])
+    for v in (0, 64, 127): await send("A.treble", v)
+    await ctrl.wait_for_timeout(500)
+    check("the treble knob still sets the deck's hue", (await ctrl.evaluate(params))["hue"] != before["hue"], await ctrl.evaluate(params))
+    await send("A.fader", 127); await send("A.fader", 40); await ctrl.wait_for_timeout(500)
+    op = (await ctrl.evaluate(params))["opacity"]
+    check("the volume fader still sets the deck's opacity", abs(op - 40 / 127) < 0.03, op)
+    await ctrl.wait_for_timeout(1200)
+    g1 = gray(await player.screenshot())
+    check("the plane climbs with the pitch fader pulled towards you (the player is shown it)", (await ctrl.evaluate(plane))["f"][1] > 0.3 and max(g1) > 30, await ctrl.evaluate(plane))
+    # realistic controls: the mid knob held off centre rolls the plane round and round instead of holding a bank
+    bank = "(() => { const s = window.vjFlight.A.plane.state; return Math.atan2(-s.r[1], s.u[1]); })()"
+    shown = await ctrl.evaluate("!document.querySelector('.deck[data-deck=A] [data-param=flightReal]').closest('label').classList.contains('hidden')")
+    await send("A.pitch", 64); await send("A.mid", 0)
+    await ctrl.wait_for_timeout(1500)
+    arcade = [abs(await ctrl.evaluate(bank)) for _ in range(5)]
+    await ctrl.evaluate("(() => { const i = document.querySelector('.deck[data-deck=A] [data-param=flightReal]'); i.value = 1; i.dispatchEvent(new Event('input')); })()"); await ctrl.wait_for_timeout(100)
+    real = await ctrl.evaluate("window.vjFlight.A.plane.input.real")
+    banks = []
+    for _ in range(20): banks.append(abs(await ctrl.evaluate(bank))); await ctrl.wait_for_timeout(100)
+    check("the controls slider is there for flight, and set to realistic the mid knob rolls the plane round instead of holding a bank",
+          shown and real is True and max(arcade) < 1.5 and max(banks) > 2.5, [shown, real, arcade, banks])
+    # realistic: a restart is on the approach to a runway (on the line through an airfield), and a plane
+    # standing on the runway rolls with the throttle open and lifts off with the stick pulled
+    await send("A.mid", 64)
+    lined = await ctrl.evaluate("(() => { const p = window.vjFlight.A.plane; p.restart(0, 0); const s = p.state; return [s.pos[0] % 3000, s.grounded, Math.abs(s.f[2])]; })()")
+    await ctrl.evaluate("(() => { const s = window.vjFlight.A.plane.state; Object.assign(s, { pos: [0, 0, -440], vel: [0, 0, 0], f: [0, 0, 1], u: [0, 1, 0], r: [1, 0, 0], grounded: true, nose: 0, spin: 0, grace: 0 }); })()")
+    await send("A.pitch", 64); await send("A.bass", 127)
+    await ctrl.wait_for_timeout(4000)
+    rolling = await ctrl.evaluate("(() => { const s = window.vjFlight.A.plane.state; return [s.grounded, s.speed, s.fade]; })()")
+    await send("A.pitch", 0)          # pulled towards you
+    await ctrl.wait_for_timeout(9000)
+    flying = await ctrl.evaluate("(() => { const s = window.vjFlight.A.plane.state; return [s.grounded, s.speed, s.vel[1], s.fade]; })()")
+    await send("A.pitch", 64)
+    await ctrl.evaluate("(() => { const i = document.querySelector('.deck[data-deck=A] [data-param=flightReal]'); i.value = 0; i.dispatchEvent(new Event('input')); })()")
+    check("realistic: a restart lines up on a runway; on it the plane rolls under power and lifts off with the stick pulled",
+          lined[0] == 0 and lined[1] is False and lined[2] == 1 and rolling[0] is True and rolling[1] > 8 and rolling[2] == 0 and flying[0] is False and flying[2] > 0 and flying[3] == 0,
+          [lined, rolling, flying])
+    # flight off the deck: the knobs pick their values up again (soft takeover) and then move them
+    await ctrl.evaluate("document.querySelector(\"#results .card[data-key='gen:plasma'] button[data-deck=A]\").click()"); await ctrl.wait_for_timeout(600)
+    await send("A.mid", 30); await ctrl.wait_for_timeout(600); await send("A.mid", 20); await ctrl.wait_for_timeout(200)
+    sat = (await ctrl.evaluate(params))["saturate"]
+    check("with the flight generator gone, the knobs do their own jobs again", "A" not in await ctrl.evaluate("Object.keys(window.vjFlight)") and sat != before["saturate"], [sat, before["saturate"]])
+
+SCENARIOS = {"scenes": scenes, "autopilot": autopilot, "fit": fit, "sound": sound, "catalog": catalog, "setup": setup, "scrub": scrub, "picture": picture, "camera": camera, "smoke": smoke, "reload": reload, "crop": crop, "proxy": proxy, "youtube": youtube, "adapt": adapt, "stick": stick, "search": search, "unplug": unplug, "logging": logging, "mia": mia, "midi": midi, "flight": flight, "lightshow": lightshow}
 
 async def run(names, keep):
     from playwright.async_api import async_playwright

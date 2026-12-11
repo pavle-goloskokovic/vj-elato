@@ -21,7 +21,12 @@
 import { ISF_GENERATORS } from './generators-isf.js';
 import { MILK_PRESETS } from './milkdrop-presets.js';
 
-export const GEN_DEFAULTS = { genA: 0.5, genB: 0.5, genC: 0.5, genText: 'VJ ELATO' };
+// genRes: the share of the render size a generator that asks for it (`res: true`) is drawn at, then
+// scaled up: a heavy one (flight) starts low, for old graphics hardware.
+// genD..genG: four more sliders, for a generator that names more than three `params` (flight's hills).
+// flightReal: flight's controls, 0 arcade, 1 realistic (the controller's plane flies them; the stages ignore it).
+// hudLight, hudHue: flight's head-up display (hud.js): its light (0 off, 0.5 full colour, 1 white) and its colour.
+export const GEN_DEFAULTS = { genA: 0.5, genB: 0.5, genC: 0.5, genD: 0.5, genE: 0.5, genF: 0.5, genG: 0.5, genRes: 0.25, flightReal: 0, hudLight: 0.5, hudHue: 0.37, genText: 'VJ ELATO' };
 
 const HEAD = `#version 300 es
 precision highp float;
@@ -31,6 +36,10 @@ uniform vec2 size;
 uniform sampler2D img;
 uniform vec2 imgSize;
 uniform float hasImg;
+uniform vec3 camPos;               // the flight generator's camera (flight.js): where it is,
+uniform mat3 camRot;               // its right, up and forward as columns,
+uniform float camFade;             // and the white of a crash, 0..1
+uniform vec4 hills;                // its hills (flight.js hillShape): height, size, roughness, water level
 const float PI = 3.14159265;
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -378,6 +387,118 @@ vec3 gen(vec2 uv, vec2 p) {
 }`,
   },
 ];
+
+// Flight: hills and water seen from a plane flown with the deck's controls (flight.js). The camera
+// comes from the controller, where the plane is flown; terrain() here and in flight.js are one
+// function, so the plane hits the hills it is shown. The sliders only change the look.
+GENERATORS.push({
+  id: 'flight', title: 'We have Beoavia at home', sub: 'fly over hills, water and airfields: the deck\'s pitch fader, EQ knobs and jog wheel fly the plane', params: ['haze', 'sun', 'colour', 'height', 'frequency', 'roughness', 'water'], flight: true, res: true,
+  body: `#define WATER hills.w
+// the hills' own noise, on an integer hash: the same bits here as in flight.js (hash() of HEAD rounds
+// differently on the GPU than in JavaScript, by tens of metres of hill)
+float thash(vec2 p) {
+  uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
+  uint n = (q.x ^ q.y) * 1597334673u;
+  n ^= n >> 16u; n *= 2246822519u;
+  return float(n >> 8u) / 16777216.0;
+}
+float tnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(thash(i), thash(i + vec2(1.0, 0.0)), f.x), mix(thash(i + vec2(0.0, 1.0)), thash(i + 1.0), f.x), f.y);
+}
+float hillsAt(vec2 x) {
+  vec2 p = x / hills.y;
+  float v = 0.0, w = 0.5;
+  for (int i = 0; i < 4; i++) { v += w * tnoise(p); p = p * 2.03 + 17.1; w *= hills.z; }
+  v *= 0.9375 / (0.5 * (1.0 - pow(hills.z, 4.0)) / (1.0 - hills.z));
+  return hills.x * pow(clamp((v - 0.3) * 2.0, 0.0, 1.0), 1.6);
+}
+// an airfield in the middle of every 3000 square, as in flight.js: levelled ground for a runway along z,
+// and at both ends a corridor where the hills are cut down below a shallow slope rising from it
+vec2 fieldLocal(vec2 x) { return x - floor(x / 3000.0 + 0.5) * 3000.0; }
+float padDist(vec2 x) { vec2 l = abs(fieldLocal(x)); return length(max(l - vec2(45.0, 480.0), 0.0)); }
+float terrain(vec2 x) {
+  float raw = hillsAt(x);
+  vec2 l = abs(fieldLocal(x));
+  float d = length(max(l - vec2(45.0, 480.0), 0.0));
+  bool pad = d < 120.0, lane = l.x < 220.0 && l.y < 1480.0;
+  if (!pad && !lane) return raw;
+  float e = max(hillsAt(x - fieldLocal(x)), WATER + 4.0), y = raw;
+  if (lane) {
+    float cap = min(raw, e + max(l.y - 480.0, 0.0) * 0.04);
+    y = mix(cap, raw, max(smoothstep(60.0, 220.0, l.x), smoothstep(1180.0, 1480.0, l.y)));
+  }
+  if (pad) y = mix(e, y, smoothstep(0.0, 120.0, d));
+  return y;
+}
+float ground(vec2 x) { return max(terrain(x), WATER); }
+vec3 sky(vec3 rd, vec3 sun, float day) {
+  vec3 zen = hsv(fract(0.6 + c - 0.5), 0.75, mix(0.08, 0.75, day)), hor = mix(hsv(fract(0.06 + c - 0.5), 0.7, 0.9), hsv(fract(0.58 + c - 0.5), 0.25, 0.95), day);
+  vec3 col = mix(hor, zen, pow(clamp(rd.y, 0.0, 1.0), 0.5));
+  float s = max(dot(rd, sun), 0.0);
+  return col + vec3(1.0, 0.8, 0.55) * (pow(s, 600.0) * 3.0 + pow(s, 12.0) * 0.35);
+}
+vec3 gen(vec2 uv, vec2 p) {
+  vec3 ro = camPos, rd = normalize(camRot * vec3(p, 1.7));
+  float el = mix(0.03, 1.1, b), day = smoothstep(0.0, 0.5, el);
+  vec3 sun = normalize(vec3(0.6 * cos(el), sin(el), 0.8 * cos(el)));
+  vec3 bg = sky(rd, sun, day);
+  // march the height field: steps in proportion to the height above it, out of it once above the highest hill and climbing
+  // steeper hills (taller, or narrower) need shorter steps
+  float t = 0.5, h = 1.0, steep = max(1.0, hills.x / hills.y);
+  // A ray that runs out of steps is still among the hills, skimming over them: ground, not sky (sky
+  // there showed as white threads along valley floors and the edges of tall hills)
+  bool hit = true;
+  for (int i = 0; i < 110; i++) {
+    vec3 q = ro + rd * t;
+    if ((q.y > hills.x + 5.0 && rd.y >= 0.0) || t > 3000.0) { hit = false; break; }
+    h = q.y - ground(q.xz);
+    if (h < 0.002 * t) break;
+    t += max(0.45 * h / steep, 0.2 + 0.001 * t);
+  }
+  vec3 col = bg;
+  if (hit) {
+    vec3 q = ro + rd * t;
+    float y = terrain(q.xz);
+    if (y <= WATER) {                                  // water: the sky in it, rippling, and the sun's glint
+      vec2 w = q.xz * 0.15 + time * vec2(0.6, 0.4);
+      vec3 n = normalize(vec3(noise(w) - 0.5, 6.0, noise(w + 7.0) - 0.5));
+      vec3 r = reflect(rd, n);
+      float fr = 0.2 + 0.8 * pow(1.0 - max(-rd.y, 0.0), 5.0);
+      col = mix(hsv(fract(0.55 + c - 0.5), 0.6, 0.18 * day + 0.03), sky(r, sun, day), fr);
+    } else {
+      // the normal of the hills with finer bumps on them: light only, the plane meets the smooth ones
+      float e = 1.5;
+      float rough = smoothstep(1200.0, 200.0, t) * smoothstep(0.0, 60.0, padDist(q.xz));          // none on the airfield
+      #define H(o) (terrain(q.xz + o) + 9.0 * fbm((q.xz + o) / 11.0) * rough)
+      vec3 n = normalize(vec3(H(vec2(-e, 0.0)) - H(vec2(e, 0.0)), 2.0 * e, H(vec2(0.0, -e)) - H(vec2(0.0, e))));
+      #undef H
+      float d = noise(q.xz * 0.08) * 0.5 + noise(q.xz * 0.35) * 0.5;          // patches, no taller than a pixel
+      vec3 grass = hsv(fract(0.27 + c - 0.5 + d * 0.05), 0.55, 0.35 + 0.15 * d), rock = vec3(0.32, 0.3, 0.28) * (0.8 + 0.4 * d), sand = vec3(0.65, 0.58, 0.42);
+      vec3 alb = mix(rock, grass, smoothstep(0.65, 0.8, n.y));
+      alb = mix(alb, sand, smoothstep(WATER + 5.0, WATER + 1.0, y));
+      alb = mix(alb, vec3(0.92), smoothstep(0.58, 0.73, (y + d * 40.0) / hills.x) * smoothstep(0.55, 0.75, n.y));
+      // the runway: concrete, edge lines, the centre line dashed, piano keys at both ends
+      vec2 l = abs(fieldLocal(q.xz));
+      if (l.x < 15.0 && l.y < 450.0) {
+        float paint = step(13.6, l.x) * step(l.x, 14.4)
+          + step(l.x, 0.5) * step(fract(l.y / 40.0), 0.5) * step(l.y, 420.0)
+          + step(425.0, l.y) * step(l.y, 442.0) * step(fract(l.x / 3.0), 0.55) * step(l.x, 12.5);
+        alb = mix(vec3(0.42, 0.41, 0.4) * (0.85 + 0.3 * d), vec3(0.95), clamp(paint, 0.0, 1.0));          // pale concrete, to be seen from far off
+      }
+      float dif = max(dot(n, sun), 0.0);
+      // a cheap shadow: a few steps towards the sun
+      float sh = 1.0;
+      for (int k = 1; k < 7; k++) { vec3 s = q + sun * float(k * k) * 6.0; sh = min(sh, clamp((s.y - ground(s.xz)) / (float(k) * 6.0), 0.0, 1.0)); }
+      vec3 light = vec3(1.0, 0.92, 0.8) * dif * sh * mix(0.6, 1.2, day) + hsv(fract(0.6 + c - 0.5), 0.4, 0.12 + 0.25 * day) * (0.5 + 0.5 * n.y);
+      col = alb * light;
+    }
+    float fog = 1.0 - exp(-t * mix(0.0002, 0.004, a * a));
+    col = mix(col, sky(normalize(vec3(rd.x, 0.02, rd.z)), sun, day), fog);
+  }
+  return mix(col, vec3(1.0), camFade);
+}`,
+});
 
 // Generators made from ISF shaders (tools/import_isf.py) come with their whole shader (`source`)
 // and take the same three sliders; they follow the tool's own in the list.
